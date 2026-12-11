@@ -139,3 +139,84 @@ func TestCopyTypeFunction(t *testing.T) {
 		})
 	}
 }
+
+type testFetcher struct {
+	source string
+}
+
+func (f testFetcher) Fetch() ([]byte, error) {
+	return []byte(f.source), nil
+}
+
+func TestCopyVariable(t *testing.T) {
+	tests := []struct {
+		name     string
+		source   string
+		varName  string
+		want     string
+		wantErr  bool
+		errType  error
+	}{
+		{
+			name: "copy simple variable",
+			source: `package main
+var testVar = "hello"`,
+			varName: "testVar",
+			want:    `var testVar = "hello"`,
+			wantErr: false,
+		},
+		{
+			name: "copy const",
+			source: `package main
+const constVar = 42`,
+			varName: "constVar",
+			want:    "const constVar = 42",
+			wantErr: false,
+		},
+		{
+			name: "copy variable with doc",
+			source: `package main
+// DocString explains the variable
+var docVar = true`,
+			varName: "docVar",
+			want: `// DocString explains the variable
+var docVar = true`,
+			wantErr: false,
+		},
+		{
+			name: "variable not found",
+			source: `package main
+var existingVar = 1`,
+			varName: "nonexistentVar",
+			wantErr: true,
+			errType: ErrVariableNotFound{},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fetcher := testFetcher{source: tt.source}
+			got, err := CopyVariable(fetcher, tt.varName)
+
+			if tt.wantErr {
+				if err == nil {
+					t.Error("expected error but got none")
+					return
+				}
+				if _, ok := err.(error); !ok {
+					t.Errorf("expected error of type %T but got %T", tt.errType, err)
+				}
+				return
+			}
+
+			if err != nil {
+				t.Errorf("unexpected error: %v", err)
+				return
+			}
+
+			if strings.TrimSpace(got) != tt.want {
+				t.Errorf("CopyVariable() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

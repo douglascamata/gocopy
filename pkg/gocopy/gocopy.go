@@ -34,6 +34,14 @@ func (e ErrInvalidGoSource) Error() string {
 	return fmt.Sprintf("invalid Go source: %s", e.parseError)
 }
 
+type ErrVariableNotFound struct {
+	variableName string
+}
+
+func (e ErrVariableNotFound) Error() string {
+	return fmt.Sprintf("variable '%s' not found", e.variableName)
+}
+
 func CopyFunction(fetcher sourceFetcher, fnName string) (string, error) {
 	fset, node, err := fetchParseGoSource(fetcher)
 	if err != nil {
@@ -104,6 +112,45 @@ func CopyType(fetcher sourceFetcher, typeName string, includeMethods bool) (stri
 	})
 	if !found {
 		return "", ErrTypeNotFound{typeName: typeName}
+	}
+	return buffer.String(), nil
+}
+
+func CopyVariable(fetcher sourceFetcher, varName string) (string, error) {
+	fset, node, err := fetchParseGoSource(fetcher)
+	if err != nil {
+		return "", fmt.Errorf("error copying variable: %w", err)
+	}
+
+	buffer := strings.Builder{}
+	var found bool
+	ast.Inspect(node, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.GenDecl:
+			if x.Tok != token.VAR && x.Tok != token.CONST {
+				return true
+			}
+			for _, spec := range x.Specs {
+				if valueSpec, ok := spec.(*ast.ValueSpec); ok {
+					for _, name := range valueSpec.Names {
+						if name.Name == varName {
+							found = true
+							if x.Doc != nil {
+								for _, line := range x.Doc.List {
+									_, _ = io.WriteString(&buffer, line.Text+"\n")
+								}
+							}
+							_ = format.Node(&buffer, fset, x)
+							return false
+						}
+					}
+				}
+			}
+		}
+		return true
+	})
+	if !found {
+		return "", ErrVariableNotFound{variableName: varName}
 	}
 	return buffer.String(), nil
 }
